@@ -21,6 +21,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iosfwd>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -31,13 +32,16 @@
 
 namespace duckdetector::common {
 
-    // Standard ART / JVM access_flags constants (Android 11-16).
+    // ART libdexfile/dex/modifiers.h. Runtime flags overlap across releases.
     inline constexpr std::uint32_t kAccPublic = 0x0001U;
     inline constexpr std::uint32_t kAccPrivate = 0x0002U;
     inline constexpr std::uint32_t kAccProtected = 0x0004U;
     inline constexpr std::uint32_t kAccStatic = 0x0008U;
     inline constexpr std::uint32_t kAccFinal = 0x0010U;
     inline constexpr std::uint32_t kAccNative = 0x0100U;
+    inline constexpr std::uint32_t kAccAbstract = 0x0400U;
+    inline constexpr std::uint32_t kAccSynthetic = 0x1000U;
+    inline constexpr std::uint32_t kAccIntrinsic = 0x80000000U;
     inline constexpr std::uint32_t kAccCompileDontBother = 0x02000000U;
     inline constexpr std::uint32_t kAccStandardMask = 0x0000FFFFU;
 
@@ -53,6 +57,34 @@ namespace duckdetector::common {
     inline constexpr std::uint32_t kIntegrityFlagHookLibraryTarget = 1U << 4;
     inline constexpr std::uint32_t kIntegrityFlagSuspiciousExecMapping = 1U << 5;
     inline constexpr std::uint32_t kIntegrityFlagWeakSignalCombo = 1U << 6;
+    inline constexpr std::uint32_t kIntegrityFlagPartial = 1U << 7;
+    inline constexpr std::uint32_t kIntegrityFlagUnavailable = 1U << 8;
+    inline constexpr std::uint32_t kIntegrityFlagDeclaringClassMismatch = 1U << 9;
+    inline constexpr std::uint32_t kIntegrityFlagCalibrationTampered = 1U << 10;
+    inline constexpr std::uint32_t kIntegrityFlagWritableExecMapping = 1U << 11;
+    inline constexpr std::uint32_t kIntegrityFlagJitCompilerContradiction = 1U << 12;
+
+    // Strips AArch64 TBI top-byte pointer tag while preserving ARM32 Thumb bit 0
+    // for exact registered JNI function pointer equality checks.
+    inline constexpr std::uintptr_t normalize_fn_pointer(const std::uintptr_t address) {
+#if defined(__aarch64__)
+        return address & UINT64_C(0x00FFFFFFFFFFFFFF);
+#else
+        return address;
+#endif
+    }
+
+    // Normalizes a code pointer for /proc/self/maps binary search and dladdr lookup:
+    // strips AArch64 TBI top-byte tag and ARM32 Thumb interworking bit 0.
+    inline constexpr std::uintptr_t normalize_code_lookup_address(const std::uintptr_t address) {
+#if defined(__aarch64__)
+        return address & UINT64_C(0x00FFFFFFFFFFFFFF);
+#elif defined(__arm__)
+        return address & ~std::uintptr_t{1U};
+#else
+        return address;
+#endif
+    }
 
     enum class LayoutStatus {
         kSupported,
@@ -70,14 +102,32 @@ namespace duckdetector::common {
         std::size_t access_flags_offset = 0U;
         std::size_t data_offset = 0U;
         std::size_t entry_point_offset = 0U;
+        std::uint32_t calibration_observations = kIntegrityFlagNone;
 
         [[nodiscard]] bool is_supported() const {
-            return status == LayoutStatus::kSupported;
+            return status == LayoutStatus::kSupported &&
+                   stride >= kMinArtMethodStride && stride <= kMaxArtMethodStride &&
+                   stride % sizeof(void *) == 0 && data_offset == stride - 2 * sizeof(void *) &&
+                   entry_point_offset == stride - sizeof(void *) &&
+                   declaring_class_offset == 0 && access_flags_offset >= sizeof(std::uint32_t) &&
+                   access_flags_offset % sizeof(std::uint32_t) == 0 &&
+                   access_flags_offset <= data_offset - sizeof(std::uint32_t);
         }
     };
 
+    struct ArtCodeMapping {
+        std::uintptr_t start = 0U;
+        std::uintptr_t end = 0U;
+        bool writable = false;
+        std::string path;
+    };
+
+    // Empty means no usable snapshot, including read failures and ambiguous address ranges.
+    std::vector<ArtCodeMapping> read_art_code_mappings(std::istream &maps);
+
     struct CodeAddressInfo {
         bool valid_exec = false;
+        bool is_writable_exec = false;
         bool in_self_so = false;
         bool in_libart = false;
         bool in_valid_jit_cache = false;
@@ -85,27 +135,27 @@ namespace duckdetector::common {
         bool is_memfd = false;
         bool is_generic_jni_trampoline = false;
         bool in_known_hook_library = false;
-        std::string mapping_name;
-        std::string symbol_name;
     };
 
     using AddressClassifier = std::function<CodeAddressInfo(std::uintptr_t)>;
 
     struct MethodCheckResult {
-        std::uint32_t high_confidence_flags = kIntegrityFlagNone;
+        std::uint32_t observations = kIntegrityFlagNone;
         int weak_signal_score = 0;
+        bool partial = false;
 
-        [[nodiscard]] bool is_high_confidence_tampered() const {
-            return high_confidence_flags != kIntegrityFlagNone;
+        [[nodiscard]] bool has_observations() const {
+            return observations != kIntegrityFlagNone;
         }
     };
 
-    // Safely infers sizeof(ArtMethod) from pairwise positive pointer differences.
-    // Returns 0 (UNSUPPORTED) if the stride is out of [24, 64] or not pointer-aligned.
+    // Accept only four distinct, aligned, evenly spaced anchor addresses in any order.
     std::size_t infer_art_method_stride(const std::vector<std::uintptr_t> &method_addresses);
 
     // Infers data_, access_flags_, and entry_point_from_quick_compiled_code_ offsets
     // within [0, stride) using two normal and two native anchor ArtMethod snapshots.
+    // Anomalous anchor entry points or mismatched declaring_class_ values set
+    // calibration_observations instead of downgrading to kUnsupportedEntryPoint.
     ArtMethodLayout infer_art_method_layout_from_memory(
             const std::uint8_t *normal_a,
             const std::uint8_t *normal_b,
@@ -117,25 +167,35 @@ namespace duckdetector::common {
             const AddressClassifier &classifier
     );
 
-    // Classifies a /proc/self/maps pathname and optional dladdr symbol name.
+    // Classifies a /proc/self/maps pathname, permissions, and exact-matched dladdr symbol name.
     CodeAddressInfo classify_mapping_and_symbol(
             std::string_view mapping_name,
             std::string_view symbol_name,
             bool is_executable,
-            bool in_self_so
+            bool in_self_so,
+            bool is_writable = false
     );
 
-    // Track A: verifies that an owned external JNI method's data_ pointer matches the
-    // expected registered address or resolves inside DuckDetector's own .so image.
+    // Track A: verifies that an owned external JNI method keeps kAccNative, matches
+    // expected_fn_addr (or own .so / libart lazy dlsym stub when allowed), and uses
+    // a non-rwx, non-hook, non-suspicious quick entry point.
     MethodCheckResult verify_native_jni_method(
             const ArtMethodLayout &layout,
             const std::uint8_t *art_method_bytes,
             std::uintptr_t expected_fn_addr,
+            const AddressClassifier &classifier,
+            bool allow_uninvoked_libart_stub = false
+    );
+
+    // Verifies a framework @FastNative / native method (such as Field.set) without
+    // requiring data_ to reside inside DuckDetector's own .so.
+    MethodCheckResult verify_framework_native_method(
+            const ArtMethodLayout &layout,
+            const std::uint8_t *art_method_bytes,
             const AddressClassifier &classifier
     );
 
-    // Track B: verifies a critical Kotlin or Framework non-native method for high-confidence
-    // hook anomalies and weighted weak signals.
+    // Track B: collect observations for a method expected to be managed.
     MethodCheckResult verify_managed_method(
             const ArtMethodLayout &layout,
             const std::uint8_t *art_method_bytes,
@@ -144,8 +204,8 @@ namespace duckdetector::common {
             const AddressClassifier &classifier
     );
 
-    // Combines high-confidence flags and weighted weak signals into a final audit bitmask.
-    std::uint32_t finalize_audit_flags(std::uint32_t high_confidence_flags, int total_weak_score);
+    // Compiler state can contextualize an observation but cannot produce one by itself.
+    std::uint32_t finalize_audit_flags(std::uint32_t observations, int total_weak_score);
 
 #if defined(__ANDROID__) || defined(DUCKDETECTOR_ENABLE_JNI)
     // Runs the full Track A + Track B ArtMethod integrity audit in the live ART process.

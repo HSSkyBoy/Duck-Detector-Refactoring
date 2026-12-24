@@ -92,7 +92,6 @@ limitations under the License.
     <string name="startup_package_ready_detail">目前可見套件數量：%1$d。Dangerous Apps 可以使用標準的套件清單路徑。</string>
     <string name="navigation_home">首頁</string>
     <string name="navigation_settings">設定</string>
-    <string name="update_download_failed">無法下載或驗證更新</string>
     <string name="update_install_permission_required">請允許 Duck Detector 安裝應用程式，然後再次點選「安裝」</string>
     <string name="update_install_failed">無法開啟安裝程式</string>
     <string name="update_install_fallback_copied_opened">本機安裝失敗，已複製 APK 下載連結並在瀏覽器中開啟。</string>
@@ -106,7 +105,7 @@ limitations under the License.
     <string name="startup_preparing_detail">正在載入用戶協議狀態，以便檢查啓動策略。</string>
     <string name="startup_ui_style_title">介面風格</string>
     <string name="startup_ui_style_detail">選擇 Duck Detector 使用的介面引擎。之後可在設定中切換。</string>
-    <string name="startup_ui_style_material">Material 3</string>
+    <string name="startup_ui_style_material">Material</string>
     <string name="startup_ui_style_miuix">MIUIX</string>
     <string name="detector_manage_permissions">管理應用程式權限</string>
     <string name="dashboard_info_card">資訊卡片</string>

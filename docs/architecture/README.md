@@ -51,9 +51,9 @@ Arrows point from a module to the modules it may depend on. Feature units never 
 |---|---|---|
 | `attestation` | KeyStore attestation collection, extension parsing, trust roots, boot consistency | bootloader, tee |
 | `earlypreload` | Mount and virtualization evidence captured by the transparent `NativeActivity` before the activity it launches | mount, virtualization |
-| `helperprocess` | Isolated and helper process services, remote snapshots, dex path, UID identity and supplementary groups | lsposed, mount, nativeroot, virtualization |
+| `helperprocess` | Isolated and helper process services, remote snapshots, dex path, UID identity, supplementary groups and paired startup counters | lsposed, mount, nativeroot, virtualization, zygisk |
 | `packageinventory` | Installed package inventory and visibility checks | customrom, dangerousapps, lsposed, nativeroot, virtualization |
-| `selinuxpolicy` | SELinux context validity carriers, proc attr and policyload seqno probes, dirty policy preload queries, bounded SID-table registration, controlled context-write and AVC lookup-count observations | lsposed, selinux |
+| `selinuxpolicy` | SELinux context validity carriers, proc attr and policyload seqno probes, dirty policy preload queries, bounded SID-table registration, controlled context-write and AVC lookup-count observations | lsposed, selinux, zygisk |
 | `systemproperties` | Multi-source system property reads, selected Build field reads, native property snapshots, independent mapped context-table and trie value reads, and the native parser of bionic's property areas | adbruntime, bootloader, systemproperties, tee; customrom's native unit uses the property area parser |
 
 The selinuxpolicy context-write probe owns a dedicated JNI entry, IO adapter and fixed child
@@ -79,6 +79,12 @@ LSPosed reads supplementary groups through a small call to the existing isolated
 without running its native snapshot. The existing Zygote permissions method combines this
 observation with the app's permission GIDs. Zygisk's I/O service separately checks its own
 readproc precondition; the two feature modules do not depend on each other.
+
+The Zygisk provider checks reuse the scan epoch's SELinux carrier alongside LSPosed and SELinux.
+Only Zygisk interprets the two optional policy rules and bridge property as provider context.
+The helperprocess capability owns the paired startup services and shares one three-pair batch
+per scan epoch. Zygisk compares name-dependent and short-write behavior. LSPosed estimates
+ordinary write counts from isolated controls. Neither service uses the app zygote or system ptrace.
 
 ## Build logic
 
@@ -134,6 +140,8 @@ rescan request -> publish loading state -> wait for the previous scan of the sam
 ```
 
 `ScanSessionRunner` serializes the scans of one detector and suppresses stale results. `ScanCoordinator` observes every published `DetectorSummary` and owns dashboard-wide progress, session identity and timing through a `ScanClock` port.
+
+The app supplies the [card integrity audit](card-integrity.md) to standard sessions. Each session exports observations from the same snapshot as its card. Headless SDK results and detector severity remain independent of this app-level diagnostic.
 
 ## Native units
 

@@ -42,6 +42,14 @@ class LSPosedHeapCardModelMapperTest {
 
     private val mapper = LSPosedCardModelMapper()
 
+    @Test fun heapActionsAreAvailableEvenWithoutHits() {
+        val model = mapper.map(LSPosedReport.loading().copy(stage = LSPosedStage.READY))
+        assertEquals(
+            setOf("Native heap", "Early heap", "Heap assessment"),
+            model.scanRows.filter { it.canExportHeap }.map { it.label }.toSet(),
+        )
+    }
+
     @Test
     fun `both positive stages without independent evidence remain warning throughout UI`() {
         val observation = LSPosedHeapEvidence(
@@ -142,6 +150,7 @@ class LSPosedHeapCardModelMapperTest {
             sample = "resident",
             regionOffset = 6731491,
             startupArgumentLike = false,
+            surroundingToken = "io.github.lsposed.disableflagsecure",
         )
         val identified = raw.copy(
             keyword = "org.lsposed",
@@ -164,6 +173,7 @@ class LSPosedHeapCardModelMapperTest {
         val detail = model.scanRows.single { it.label == "Early heap" }.detail!!
         assertTrue(detail.contains("Complete candidate identifier: org.lsposed.example_manager"))
         assertTrue(detail.contains("Keyword only: lsposed (full package/class name not recovered)"))
+        assertTrue(detail.contains("Contiguous token (diagnostic only): io.github.lsposed.disableflagsecure"))
         assertTrue(detail.contains("6731491"))
         assertTrue(detail.contains("834852"))
         assertEquals(DetectionSeverity.WARNING, model.scanRows.single { it.label == "Early heap" }.status.severity)

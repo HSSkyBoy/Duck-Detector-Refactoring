@@ -48,10 +48,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.eltavine.duckdetector.core.ui.components.DetectorActionButton
+import com.eltavine.duckdetector.core.ui.heapExportOnDoubleTap
 import com.eltavine.duckdetector.core.ui.components.DetectorCardFrame
 import com.eltavine.duckdetector.core.ui.components.DetectorDetailRowBlock
 import com.eltavine.duckdetector.core.ui.components.DetectorFact
 import com.eltavine.duckdetector.core.ui.components.DetectorFactPair
+import com.eltavine.duckdetector.core.ui.components.DetectorFactPairsRow
 import com.eltavine.duckdetector.core.ui.components.DetectorHairline
 import com.eltavine.duckdetector.core.ui.components.DetectorSectionFrame
 import com.eltavine.duckdetector.core.ui.components.DetectorSectionGroup
@@ -200,22 +202,12 @@ private fun LSPosedCollapsedOverview(
     val bridge = model.headerFacts.firstOrNull { it.fact == LSPosedHeaderFact.BRIDGE } ?: return
     val packages = model.headerFacts.firstOrNull { it.fact == LSPosedHeaderFact.PACKAGES } ?: return
 
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        LSPosedFactPairCard(
-            primary = critical,
-            secondary = review,
-            modifier = Modifier.weight(1f),
-        )
-        LSPosedFactPairCard(
-            primary = bridge,
-            secondary = packages,
-            modifier = Modifier.weight(1f),
-        )
-    }
+    DetectorFactPairsRow(
+        topStart = critical.asDetectorFact(),
+        bottomStart = review.asDetectorFact(),
+        topEnd = bridge.asDetectorFact(),
+        bottomEnd = packages.asDetectorFact(),
+    )
 }
 
 @Composable
@@ -264,6 +256,7 @@ private fun LSPosedDetailRow(
 ) {
     val appearance = rememberStatusAppearance(row.status)
     DetectorDetailRowBlock(
+        modifier = if (row.canExportHeap) Modifier.heapExportOnDoubleTap() else Modifier,
         label = row.label,
         value = row.value,
         status = row.status,

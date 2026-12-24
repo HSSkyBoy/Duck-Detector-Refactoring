@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -87,6 +88,7 @@ import com.eltavine.duckdetector.features.update.presentation.UpdateDownloadStat
 import com.eltavine.duckdetector.features.update.presentation.shouldOfferGitHubAcceleration
 import com.eltavine.duckdetector.features.update.ui.GitHubAccelerationDialog
 import com.eltavine.duckdetector.features.update.ui.NightlyUpdateDialog
+import com.eltavine.duckdetector.features.update.ui.UpdateDownloadFailureToast
 import com.eltavine.duckdetector.features.update.ui.UpdateViewModel
 import com.eltavine.duckdetector.notifications.ScanProgressNotificationSnapshot
 import com.eltavine.duckdetector.notifications.ScanProgressNotifier
@@ -94,8 +96,12 @@ import com.eltavine.duckdetector.ui.scan.DetectorScanViewModel
 import com.eltavine.duckdetector.ui.scan.history.ScanHistoryJournal
 import com.eltavine.duckdetector.ui.shell.AppDestination
 import kotlinx.coroutines.launch
+import io.github.xiaotong6666.uihelper.dialog.AdaptiveSceneDialogHost
+import io.github.xiaotong6666.uihelper.dialog.isMiuixGlassDetailsDialogActive
+import io.github.xiaotong6666.uihelper.dialog.rememberAdaptiveSceneDecisionState
 import io.github.xiaotong6666.uihelper.dialog.rememberRetainedDialogPayload
 import io.github.xiaotong6666.uihelper.mode.UiMode
+import com.eltavine.duckdetector.core.designsystem.theme.DuckMiuixStyle
 
 @Composable
 internal fun AppReadyShell(
@@ -103,13 +109,14 @@ internal fun AppReadyShell(
     destination: AppDestination,
     onSelectDestination: (AppDestination) -> Unit,
     onUiModeChange: (UiMode) -> Unit,
+    miuixStyle: DuckMiuixStyle,
+    onMiuixStyleChange: (DuckMiuixStyle) -> Unit,
     consentDecisions: Map<ConsentId, ConsentDecision>,
     notificationPermissionState: com.eltavine.duckdetector.notifications.ScanNotificationPermissionState,
 ) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val updateOpenFailedMessage = stringResource(R.string.update_open_failed)
-    val updateDownloadFailedMessage = stringResource(R.string.update_download_failed)
     val updateInstallPermissionMessage = stringResource(R.string.update_install_permission_required)
     val updateApkUnavailableMessage = stringResource(R.string.update_apk_unavailable)
     val updateInstallFailedMessage = stringResource(R.string.update_install_failed)
@@ -130,27 +137,33 @@ internal fun AppReadyShell(
     // Every detector session starts scanning when it is created, so the catalog order is the order
     // in which detector scans begin.
     val initialScan = remember { ScanEpoch.begin(SystemClock.elapsedRealtimeNanos()) }
+    val integrityWiring = rememberAppIntegrityWiring(initialScan)
     val detectorSessions = DetectorFeatures.all.map { feature ->
-        key(feature.id) { feature.rememberSession(initialScan) }
+        key(feature.id) { feature.rememberSession(initialScan, integrityWiring.audit, integrityWiring.sealPort) }
     }
     val deviceProfile = DetectorFeatures.deviceProfile.rememberSession()
     // The scan coordinator, the dashboard and the export list detectors by id.
     val detectors = remember(detectorSessions) { detectorSessions.sortedBy { it.id.value } }
     val updateUiState by updateViewModel.uiState.collectAsStateWithLifecycle()
-    val visibleUpdate = updateUiState.availableUpdate.takeIf { updateUiState.isDialogVisible }
+    val miuixGlass = isMiuixGlassDetailsDialogActive()
+    var nightlyHasGlassSlot by remember { mutableStateOf(false) }
+    val showAcceleration = offerGitHubAcceleration && (!miuixGlass || !nightlyHasGlassSlot)
+    val accelerationDialogState = rememberAdaptiveSceneDecisionState(showAcceleration)
+    val accelerationHasGlassSlot = miuixGlass && (showAcceleration || accelerationDialogState.isPresented)
+    val visibleUpdate = updateUiState.availableUpdate.takeIf {
+        updateUiState.isDialogVisible && (!accelerationHasGlassSlot || nightlyHasGlassSlot)
+    }
     val updateDialogPayload = rememberRetainedDialogPayload(visibleUpdate)
+    SideEffect { nightlyHasGlassSlot = miuixGlass && updateDialogPayload.value != null }
 
-    val automaticUpdateCheckReady = gitHubAcceleration != null && !offerGitHubAcceleration
+    val automaticUpdateCheckReady = gitHubAcceleration != null &&
+        !offerGitHubAcceleration && !accelerationDialogState.isPresented
     LaunchedEffect(updateViewModel, automaticUpdateCheckReady) {
         if (automaticUpdateCheckReady) {
             updateViewModel.checkAutomatically()
         }
     }
-    LaunchedEffect(updateUiState.download) {
-        if (updateUiState.download is UpdateDownloadState.Failed) {
-            Toast.makeText(context, updateDownloadFailedMessage, Toast.LENGTH_SHORT).show()
-        }
-    }
+    UpdateDownloadFailureToast(updateUiState)
     val scanViewModel: DetectorScanViewModel = viewModel(
         factory = remember(detectors, history) {
             DetectorScanViewModel.factory(detectors.map { it.summary }, history)
@@ -168,12 +181,14 @@ internal fun AppReadyShell(
         dashboardScanDurationMillis,
         dashboardScanCompletedAtEpochMillis,
         isDashboardLoading,
+        integrityWiring.sealPort,
     ) {
         DashboardUiState(
             overview = buildDashboardOverview(
                 contributions = detectorSummaries,
                 scanDurationMillis = dashboardScanDurationMillis,
                 scanCompletedAtEpochMillis = dashboardScanCompletedAtEpochMillis,
+                sealPort = integrityWiring.sealPort,
             ),
             topFindings = buildDashboardFindings(detectorSummaries),
             cardOrder = dashboardCardOrder(detectorSummaries),
@@ -238,10 +253,7 @@ internal fun AppReadyShell(
         navigator.pop()
     }
 
-    AdaptiveBackdropHost(
-        reuseNavigationBackdrop = true,
-        navigationSourceActive = navigator.current() == DuckRoute.Main,
-    ) {
+    val scene: @Composable () -> Unit = {
         DuckNavHost(
             backStack = navigator.backStack,
             onBack = backFromLicenses,
@@ -261,11 +273,16 @@ internal fun AppReadyShell(
                             deviceProfile = deviceProfile,
                             scaffoldPadding = padding,
                             pageModifier = pageModifier,
+                            onSealExport = { utf8, integrity ->
+                                integrityWiring.sealExport(utf8, initialScan.id, integrity)
+                            },
                         )
                         else -> SettingsScreen(
                             uiState = settingsState,
                             consentToggles = consentToggles,
                             onUiModeChange = onUiModeChange,
+                            miuixStyle = miuixStyle,
+                            onMiuixStyleChange = onMiuixStyleChange,
                             onCheckForUpdates = updateViewModel::onSettingsUpdateAction,
                             onGitHubAccelerationChange = { enabled ->
                                 scope.launch { accelerationStore.setEnabled(enabled) }
@@ -282,7 +299,8 @@ internal fun AppReadyShell(
                 OpenSourceLicensesScreen(onBack = backFromLicenses, modifier = Modifier.fillMaxSize())
             },
         )
-
+    }
+    val dialogs: @Composable () -> Unit = {
         updateDialogPayload.value?.let { availableUpdate ->
             NightlyUpdateDialog(
                 show = visibleUpdate != null,
@@ -344,13 +362,23 @@ internal fun AppReadyShell(
                 },
             )
         }
+        GitHubAccelerationDialog(
+            show = showAcceleration,
+            state = accelerationDialogState,
+            onEnable = { scope.launch { accelerationStore.setEnabled(true) } },
+            onDecline = { scope.launch { accelerationStore.setEnabled(false) } },
+            onDismiss = { accelerationOfferDismissed = true },
+        )
+    }
 
-        if (offerGitHubAcceleration) {
-            GitHubAccelerationDialog(
-                onEnable = { scope.launch { accelerationStore.setEnabled(true) } },
-                onDecline = { scope.launch { accelerationStore.setEnabled(false) } },
-                onDismiss = { accelerationOfferDismissed = true },
-            )
-        }
+    AdaptiveBackdropHost(
+        reuseNavigationBackdrop = true,
+        navigationSourceActive = navigator.current() == DuckRoute.Main,
+    ) {
+        AdaptiveSceneDialogHost(
+            active = accelerationHasGlassSlot || updateDialogPayload.value != null,
+            content = scene,
+            dialogs = dialogs,
+        )
     }
 }

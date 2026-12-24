@@ -41,6 +41,7 @@ import com.eltavine.duckdetector.features.lsposed.data.probes.LSPosedRuntimeArti
 import com.eltavine.duckdetector.features.lsposed.data.probes.LSPosedStackProbe
 import com.eltavine.duckdetector.features.lsposed.data.probes.LSPosedZygotePermissionProbe
 import com.eltavine.duckdetector.capability.selinuxpolicy.data.SelinuxContextValidityCarrierManager
+import com.eltavine.duckdetector.features.lsposed.data.startup.StartupIoProbe
 import com.eltavine.duckdetector.features.lsposed.domain.LSPosedProbe
 import com.eltavine.duckdetector.features.lsposed.domain.LSPosedHeapEvidence
 import com.eltavine.duckdetector.features.lsposed.domain.LSPosedHeapSample
@@ -134,6 +135,7 @@ class LSPosedRepository(
         val earlyHeap = nativeSnapshot.earlyHeap.toDomain()
         val earlySignal = buildEarlyHeapSignal(earlyHeap, heapAssessment)
         val dirtyPolicySignals = dirtyPolicyResult.signals
+        val startupIo = StartupIoProbe(appContext).collect()
 
         val signals = buildList {
             addAll(classResult.signals)
@@ -149,6 +151,7 @@ class LSPosedRepository(
             addAll(runtimeArtifactResult.signals)
             addAll(logcatResult.signals)
             addAll(dirtyPolicySignals)
+            startupIo.signal()?.let(::add)
             addAll(nativeSignals)
             if (earlySignal != null) add(earlySignal)
             nativeSnapshot.traces.forEachIndexed { index, trace ->
@@ -165,6 +168,7 @@ class LSPosedRepository(
             runtimeArtifactAvailable = runtimeArtifactResult.available,
             logcatAvailable = logcatResult.available,
             dirtyPolicyAvailable = dirtyPolicyResult.available,
+            startupIo = startupIo,
             legacyServerCoverageLimited = serverObservation.coverageLimited,
             legacyTimingCoverageLimited = timingObservation.coverageLimited,
             lsposedPolicyRuleExposed = dirtyPolicyResult.lsposedFileReadAllowed == true &&
@@ -187,6 +191,7 @@ class LSPosedRepository(
                 runtimeArtifactResult = runtimeArtifactResult,
                 logcatResult = logcatResult,
                 dirtyPolicyResult = dirtyPolicyResult,
+                startupIo = startupIo,
                 nativeSnapshot = nativeSnapshot,
                 heapAssessment = heapAssessment,
                 loaderCensus = loaderCensus,
@@ -240,6 +245,7 @@ class LSPosedRepository(
         sample = sample,
         regionOffset = regionOffset,
         startupArgumentLike = startupArgumentLike,
+        surroundingToken = surroundingToken,
     )
 
     private fun LSPosedNativeHeapSample.toDomain() = LSPosedHeapSample(
@@ -303,6 +309,11 @@ private fun LSPosedHeapEvidence.describeMatch(): String = buildString {
         append("（没有提取出完整包名或类名）")
     }
     appendLine()
+    if (surroundingToken != null) {
+        append("Contiguous token (diagnostic only): ")
+        append(surroundingToken)
+        appendLine()
+    }
     append("匹配关键词: ")
     append(keyword)
     appendLine()

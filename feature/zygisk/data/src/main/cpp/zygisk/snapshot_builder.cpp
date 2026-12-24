@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+#include "common/witness_ledger.h"
 #include "zygisk/snapshot_builder.h"
 #include "zygisk/heuristic_evidence.h"
 
@@ -29,6 +30,9 @@
 #include "zygisk/probes/solist_probe.h"
 #include "zygisk/probes/thread_probe.h"
 #include "zygisk/probes/vmap_probe.h"
+
+#include <string_view>
+#include <sys/system_properties.h>
 
 namespace duckdetector::zygisk {
 
@@ -47,6 +51,15 @@ namespace duckdetector::zygisk {
     Snapshot collect_snapshot() {
         Snapshot snapshot;
         snapshot.simd_stack = early_simd_stack_observation();
+        // Magisk 31.1 ZygiskState::set_prop prefixes the previous bridge, if any.
+        // Never treat a missing property as evidence that the bridge is disabled.
+        if (const auto *bridge = __system_property_find("ro.dalvik.vm.native.bridge")) {
+            __system_property_read_callback(bridge, [](void *out, const char *, const char *value, uint32_t) {
+                if (*value) {
+                    *static_cast<std::optional<bool> *>(out) = std::string_view(value).starts_with("libzygisk.so");
+                }
+            }, &snapshot.zygisk_bridge);
+        }
         const auto maps = read_proc_maps();
         if (maps.empty()) {
             return snapshot;
@@ -99,6 +112,9 @@ namespace duckdetector::zygisk {
                 &solist.signals, &environment, &vmap, &atexit.signals, &pthread_keys.signals,
                 &smaps, &namespace_probe, &linker_hook, &heap, &threads, &fd,
         });
+        if (snapshot.tracer_pid > 0 || snapshot.strong_hits > 0) {
+            common::witness_record("zygisk", common::kWitnessSeverityDanger);
+        }
 
         return snapshot;
     }

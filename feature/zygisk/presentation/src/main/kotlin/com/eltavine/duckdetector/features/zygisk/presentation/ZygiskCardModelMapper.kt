@@ -97,14 +97,16 @@ class ZygiskCardModelMapper {
                     "Multiple heuristic families surfaced in the current process. Review the individual findings and benign causes; these observations do not establish Zygisk injection."
                 }
 
-                DetectorStatus.warning() ->
+                DetectorStatus.warning() -> if (report.startupIo?.hasEvidence == true) {
+                    "Three paired cold starts show unusual writes in both roles. The startup pattern needs review and cannot establish injection or provider identity."
+                } else {
                     "Only heuristic residue surfaced, so this result should be read together with Memory and Mount before treating it as a confirmed Zygisk runtime."
+                }
 
                 DetectorStatus.allClear() ->
                     "The FD trap stayed clean and the native runtime snapshot did not expose TMP_PATH, linker, maps, heap, thread, or descriptor traces associated with Zygisk-style injection."
 
-                else ->
-                    "One or more major scan paths were unavailable, so this card cannot treat the absence of hits as a clean runtime result."
+                else -> report.coverageDetail()
             }
         }
     }
@@ -189,7 +191,7 @@ class ZygiskCardModelMapper {
                         report.strongHitCount > 0 -> "Runtime or cross-process evidence is present."
                         report.effectiveHeuristicHitCount > 0 -> "Only weaker corroboration probes fired."
                         report.fullyClean -> "The requested scan paths completed without positive evidence."
-                        else -> "A major scan path was unavailable, so the result is not treated as clean."
+                        else -> report.coverageDetail()
                     },
                 ),
                 ZygiskDetailRowModel(
@@ -204,9 +206,10 @@ class ZygiskCardModelMapper {
                     status = when {
                         report.effectiveHeuristicHitCount >= 2 -> DetectorStatus.danger()
                         report.effectiveHeuristicHitCount == 1 -> DetectorStatus.warning()
+                        report.providerCoverageLimited -> DetectorStatus.info(InfoKind.SUPPORT)
                         else -> DetectorStatus.allClear()
                     },
-                    detail = "Heuristic probes cover solist drift, maps and smaps anomalies, atexit handlers, pthread_key destructors, suspicious threads or fds, and heap entropy.",
+                    detail = "Heuristic probes cover paired startup I/O, solist drift, maps and smaps anomalies, atexit handlers, pthread_key destructors, suspicious threads or fds, and heap entropy.",
                 ),
             )
         }

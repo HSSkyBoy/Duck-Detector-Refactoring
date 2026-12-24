@@ -6,4 +6,7 @@ duckdetector_native_unit(duckdetector_common
     payload_codec.cpp
     self_art_method_integrity.cpp
     self_art_method_integrity_jni.cpp
+    witness_crypto.cpp
+    witness_ledger.cpp
+    witness_jni.cpp
 )

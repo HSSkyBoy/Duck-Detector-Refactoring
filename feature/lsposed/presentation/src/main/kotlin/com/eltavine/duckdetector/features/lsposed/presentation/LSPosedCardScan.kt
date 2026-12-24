@@ -199,6 +199,7 @@ internal fun buildScanRows(report: LSPosedReport): List<LSPosedDetailRowModel> {
             LSPosedDetailRowModel(
                 label = ScanRow.NATIVE_HEAP.label,
                 icon = ScanRow.NATIVE_HEAP.icon,
+                canExportHeap = true,
                 value = if (report.nativeHeapAvailable || report.nativeHeapHitCount > 0) {
                     "${report.nativeHeapHitCount}/${report.nativeHeapScannedRegions}"
                 } else {
@@ -229,6 +230,7 @@ internal fun buildScanRows(report: LSPosedReport): List<LSPosedDetailRowModel> {
             LSPosedDetailRowModel(
                 label = ScanRow.HEAP_ASSESSMENT.label,
                 icon = ScanRow.HEAP_ASSESSMENT.icon,
+                canExportHeap = true,
                 value = report.heapAssessment.classification.label,
                 status = report.heapAssessmentStatus(),
                 detail = buildString {
@@ -247,6 +249,7 @@ internal fun buildScanRows(report: LSPosedReport): List<LSPosedDetailRowModel> {
             LSPosedDetailRowModel(
                 label = ScanRow.EARLY_HEAP.label,
                 icon = ScanRow.EARLY_HEAP.icon,
+                canExportHeap = true,
                 value = when {
                     !report.earlyHeap.captured -> "Not captured"
                     report.earlyHeap.available || report.earlyHeap.hitCount > 0 ->
@@ -347,20 +350,15 @@ private fun LSPosedHeapSample.describeHeapSample(label: String): String = buildS
             append(" (full package/class name not recovered)")
         }
         appendLine()
-        append("Matched keyword: ")
-        append(match.keyword)
-        appendLine()
-        append("Region: ")
-        append(match.region)
-        appendLine()
-        append("Phase: ")
-        append(match.phase)
-        append(" | sample=")
-        append(match.sample)
-        append(" | offset=")
-        append(match.regionOffset)
-        append(" | startup-argument-like=")
-        append(match.startupArgumentLike)
+        if (match.surroundingToken != null) {
+            append("Contiguous token (diagnostic only): ").append(match.surroundingToken).appendLine()
+        }
+        append("Matched keyword: ").append(match.keyword).appendLine()
+        append("Region: ").append(match.region).appendLine()
+        append("Phase: ").append(match.phase)
+        append(" | sample=").append(match.sample)
+        append(" | offset=").append(match.regionOffset)
+        append(" | startup-argument-like=").append(match.startupArgumentLike)
     }
 }
 

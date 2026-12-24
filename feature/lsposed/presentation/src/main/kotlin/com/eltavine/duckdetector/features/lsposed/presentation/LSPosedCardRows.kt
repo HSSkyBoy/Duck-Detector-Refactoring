@@ -100,6 +100,7 @@ private fun signalRow(signal: LSPosedSignal): LSPosedDetailRowModel {
         detail = signal.detail,
         detailMonospace = signal.detailMonospace,
         icon = signal.probe.rowIcon(),
+        canExportHeap = signal.heapEvidence != null,
     )
 }
 
@@ -114,7 +115,7 @@ private fun LSPosedReport.sectionUnavailable(group: LSPosedSignalGroup): Boolean
     return when (group) {
         LSPosedSignalGroup.NATIVE -> !nativeAvailable || !nativeMapsAvailable || !nativeHeapAvailable
         LSPosedSignalGroup.PACKAGES -> packageVisibility != LSPosedPackageVisibility.FULL
-        LSPosedSignalGroup.RUNTIME -> !runtimeArtifactAvailable || !logcatAvailable
+        LSPosedSignalGroup.RUNTIME -> !runtimeArtifactAvailable || !logcatAvailable || startupIo?.coverageLimited == true
         LSPosedSignalGroup.POLICY -> !dirtyPolicyAvailable
         LSPosedSignalGroup.BINDER -> false
     }
@@ -140,6 +141,7 @@ internal fun buildMethodRows(report: LSPosedReport): List<LSPosedDetailRowModel>
                 detail = method.detail,
                 detailMonospace = false,
                 icon = method.method.rowIcon(),
+                canExportHeap = method.method == LSPosedMethod.NATIVE_HEAP,
             )
         }
     }
@@ -172,6 +174,7 @@ private fun LSPosedProbe.rowIcon(): LSPosedRowIcon? = when (this) {
     LSPosedProbe.HOOK_CALLBACK,
     LSPosedProbe.ZYGOTE_PERMISSION,
     LSPosedProbe.RUNTIME_ARTIFACT,
+    LSPosedProbe.STARTUP_IO,
     LSPosedProbe.LOGCAT -> null
 }
 

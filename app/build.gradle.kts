@@ -38,6 +38,13 @@ android {
     )
 }
 
+androidComponents {
+    onVariants(selector().withBuildType("release")) { variant ->
+        variant.packaging.jniLibs.useLegacyPackaging.set(true)
+        variant.packaging.dex.useLegacyPackaging.set(true)
+    }
+}
+
 registerInstallerCanaryAssets(
     rootProject.file("feature/rootmanagers/data/src/canary/AndroidManifest.xml"),
     "rootmanagers/installer-canary.apk",
@@ -53,6 +60,8 @@ dependencies {
     implementation(project(":core:navigation"))
     implementation(project(":core:detector"))
     implementation(project(":core:evidence"))
+    implementation(project(":core:native"))
+    implementation(project(":core:report"))
     implementation(project(":core:scan"))
     implementation(project(":core:ui"))
     implementation(project(":core:designsystem"))
@@ -85,11 +94,9 @@ dependencies {
     constraints {
         implementation(libs.androidx.tracing)
     }
-    testImplementation(project(":core:report"))
     testImplementation(project(":feature:deviceinfo:presentation"))
     testImplementation(libs.bundles.test.unit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(project(":core:report"))
     androidTestImplementation(project(":core:platform"))
     androidTestImplementation(project(":feature:selinux:data"))
     androidTestImplementation(project(":feature:nativeroot:data"))
@@ -100,7 +107,6 @@ dependencies {
     androidTestImplementation(project(":feature:rootmanagers:domain"))
     androidTestImplementation(project(":feature:zygisk:data"))
     androidTestImplementation(project(":feature:zygisk:domain"))
-    androidTestImplementation(project(":core:native"))
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.tracing)

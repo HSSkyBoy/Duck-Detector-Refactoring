@@ -65,6 +65,7 @@ enum class LSPosedProbe {
     RUNTIME_ARTIFACT,
     LOGCAT,
     DIRTY_POLICY,
+    STARTUP_IO,
     NATIVE_TRACE,
     ART_CLASSLOADER,
 }
@@ -90,6 +91,7 @@ data class LSPosedHeapEvidence(
     val sample: String,
     val regionOffset: Long,
     val startupArgumentLike: Boolean,
+    val surroundingToken: String? = null,
 )
 
 data class LSPosedHeapSample(
@@ -123,6 +125,7 @@ enum class LSPosedMethod(val label: String) {
     RUNTIME_ARTIFACTS("Runtime artifacts"),
     LOGCAT_LEAKS("Logcat leaks"),
     DIRTY_SEPOLICY("Dirty sepolicy"),
+    STARTUP_IO("Cold-start I/O comparison"),
     NATIVE_MAPS("Native maps"),
     NATIVE_HEAP("Native heap"),
     NATIVE_LIBRARY("Native library"),
@@ -178,6 +181,7 @@ data class LSPosedReport(
     val errorMessage: String? = null,
     val legacyServerCoverageLimited: Boolean = false,
     val legacyTimingCoverageLimited: Boolean = false,
+    val startupIo: LSPosedStartupIo? = null,
 ) {
     val dangerSignalCount: Int
         get() = signals.count { it.severity == LSPosedSignalSeverity.DANGER }

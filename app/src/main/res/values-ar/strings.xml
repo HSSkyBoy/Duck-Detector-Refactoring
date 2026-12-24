@@ -92,7 +92,6 @@ limitations under the License.
     <string name="startup_package_ready_detail">عدد الحزم المرئية الحالي: %1$d. يمكن لـ التطبيقات الخطرة استخدام مسار فهرس الحزم القياسي.</string>
     <string name="navigation_home">الرئيسية</string>
     <string name="navigation_settings">الإعدادات</string>
-    <string name="update_download_failed">تعذّر تنزيل التحديث أو التحقق منه</string>
     <string name="update_install_permission_required">اسمح بالتثبيت من Duck Detector، ثم اضغط على تثبيت مرة أخرى</string>
     <string name="update_install_failed">تعذّر فتح برنامج التثبيت</string>
     <string name="update_install_fallback_copied_opened">فشل التثبيت المحلي. تم نسخ رابط APK وفتحه في المتصفح.</string>
@@ -106,7 +105,7 @@ limitations under the License.
     <string name="startup_preparing_detail">جارٍ تحميل حالة الموافقة قبل مراجعة سياسة بدء التشغيل.</string>
     <string name="startup_ui_style_title">نمط الواجهة</string>
     <string name="startup_ui_style_detail">اختر محرّك الواجهة الذي يستخدمه Duck Detector. يمكنك تغييره لاحقًا من الإعدادات.</string>
-    <string name="startup_ui_style_material">Material 3</string>
+    <string name="startup_ui_style_material">Material</string>
     <string name="startup_ui_style_miuix">MIUIX</string>
     <string name="detector_manage_permissions">إدارة أذونات التطبيق</string>
     <string name="dashboard_info_card">بطاقة المعلومات</string>

@@ -21,15 +21,12 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import io.github.xiaotong6666.uihelper.chrome.hasAdaptiveGlasmioLargeTitle
 import io.github.xiaotong6666.uihelper.chrome.AdaptiveGlasmioLargeTitle
 import io.github.xiaotong6666.uihelper.chrome.BindAdaptivePageScroll
-import android.os.Build
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -50,40 +47,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.eltavine.duckdetector.core.designsystem.components.StatusBarProtection
 import com.eltavine.duckdetector.core.designsystem.theme.DuckTheme
 import com.eltavine.duckdetector.core.designsystem.components.DuckPanel
 import com.eltavine.duckdetector.core.designsystem.theme.DuckTypography
 import com.eltavine.duckdetector.core.evidence.DetectorId
+import com.eltavine.duckdetector.core.scan.integrity.ConsistencyReport
 import com.eltavine.duckdetector.core.ui.components.LocalDetectorCardExpansionSignal
 import com.eltavine.duckdetector.core.ui.detector.DetectorSession
 import com.eltavine.duckdetector.core.ui.detector.DeviceProfileSession
-import com.eltavine.duckdetector.core.ui.LocalAppBuildInfo
 import com.eltavine.duckdetector.core.ui.components.WrapSafeText
-import com.eltavine.duckdetector.core.ui.presentation.formatBuildTimeUtc
-import com.eltavine.duckdetector.features.dashboard.presentation.export.DashboardExport
-import com.eltavine.duckdetector.features.dashboard.presentation.export.DashboardReportRenderer
-import com.eltavine.duckdetector.features.dashboard.presentation.export.ExportHeader
 import com.eltavine.duckdetector.features.dashboard.presentation.model.DashboardFindingModel
 import com.eltavine.duckdetector.features.dashboard.presentation.model.DashboardOverviewModel
 import com.eltavine.duckdetector.features.dashboard.presentation.model.DashboardUiState
 import com.eltavine.duckdetector.features.dashboard.presentation.model.ScanHistoryCounts
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import io.github.xiaotong6666.uihelper.adaptive.AdaptiveCircularProgressIndicator
 import io.github.xiaotong6666.uihelper.glasmio.GlasmioActivityIndicator
 import io.github.xiaotong6666.uihelper.mode.UiMode
@@ -107,79 +98,41 @@ fun DashboardScreen(
     modifier: Modifier = Modifier,
     scaffoldPadding: PaddingValues? = null,
     pageModifier: Modifier = Modifier,
+    onSealExport: ((ByteArray, ConsistencyReport) -> ByteArray)? = null,
 ) {
     val pageOverscrollEffect = rememberOverscrollEffect()
     val listState = rememberLazyListState()
     BindAdaptivePageScroll(listState)
     val nativeGlassTitle = hasAdaptiveGlasmioLargeTitle()
     val coroutineScope = rememberCoroutineScope()
+    // Cards save the last consumed signal. Keep the counter, but don't replay an old request.
+    val lastExpansionSignal = rememberSaveable { mutableLongStateOf(0L) }
     var expansionRequest by remember { mutableStateOf<DashboardExpansionRequest?>(null) }
     val spacing = UiContentSpacing.current
     val hostedHorizontalInset = adaptiveValue(
         material = spacing.materialHorizontal,
         miuix = spacing.miuixHorizontal,
         glasmio = 0.dp,
+        fluent = spacing.materialHorizontal,
     )
     val pageSpacing = adaptiveValue(
         material = spacing.dashboardItemGapMaterial,
         miuix = spacing.dashboardItemGapMiuix,
         glasmio = spacing.dashboardItemGapGlasmio,
+        fluent = 6.dp,
     )
+    val isFluent = LocalUiMode.current == UiMode.Fluent
     val showStandaloneMaterialChrome = adaptiveValue(
         material = scaffoldPadding == null,
         miuix = false,
         glasmio = scaffoldPadding == null,
     )
     val layoutDirection = LocalLayoutDirection.current
-    val context = LocalContext.current
-    val resources = LocalResources.current
-    val buildInfo = LocalAppBuildInfo.current
     val orderedDetectors = remember(uiState.cardOrder, detectors) {
         val detectorsById = detectors.associateBy { it.id }
         uiState.cardOrder.mapNotNull { detectorsById[it] }
     }
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/plain"),
-    ) { uri ->
-        if (uri != null) {
-            try {
-                val text = DashboardReportRenderer.render(
-                    DashboardExport(
-                        header = ExportHeader(
-                            versionName = buildInfo.versionName,
-                            versionCode = buildInfo.versionCode,
-                            buildHash = buildInfo.buildHash,
-                            buildTime = formatBuildTimeUtc(buildInfo.buildTimeUtc),
-                            reportTime = SimpleDateFormat("yyyy-MM-dd HH:mm:ss (z)", Locale.US).format(Date()),
-                        ),
-                        overview = uiState.overview,
-                        topFindings = uiState.topFindings,
-                        detectors = orderedDetectors.map { it.report() },
-                        device = deviceProfile.report(),
-                    ),
-                )
-                context.contentResolver.openOutputStream(uri)?.use { stream ->
-                    stream.write(text.toByteArray(Charsets.UTF_8))
-                }
-                Toast.makeText(
-                    context,
-                    resources.getString(R.string.dashboard_report_saved),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            } catch (e: Exception) {
-                Toast.makeText(
-                    context,
-                    e.message
-                        ?.takeIf(String::isNotBlank)
-                        ?.let { message ->
-                            resources.getString(R.string.dashboard_report_save_failed, message)
-                        }
-                        ?: resources.getString(R.string.dashboard_report_save_failed_unknown),
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }
-    }
+    val exportReport = rememberReportExporter(uiState, orderedDetectors, deviceProfile, onSealExport)
 
     Box(
         modifier = modifier
@@ -227,34 +180,53 @@ fun DashboardScreen(
                     overview = uiState.overview,
                     findings = uiState.topFindings,
                     showLoadingOverlay = uiState.isLoading,
-                    onExportReport = { exportLauncher.launch(generateExportReportFileName()) },
+                    onExportReport = exportReport,
                     onFindingClick = { finding ->
                         val detectorId = finding.detectorId ?: return@DashboardSummarySection
                         val detectorIndex = orderedDetectors.indexOfFirst { it.id == detectorId }
                         if (detectorIndex >= 0) {
-                            val detectorStartIndex = if (showStandaloneMaterialChrome || nativeGlassTitle) 2 else 1
+                            val detectorStartIndex = (if (showStandaloneMaterialChrome || nativeGlassTitle) 2 else 1) +
+                                (if (isFluent && orderedDetectors.isNotEmpty()) 1 else 0)
                             coroutineScope.launch {
                                 listState.animateScrollToItem(detectorStartIndex + detectorIndex)
-                                expansionRequest = DashboardExpansionRequest(
-                                    detectorId = detectorId,
-                                    signal = (expansionRequest?.signal ?: 0L) + 1L,
-                                )
+                                lastExpansionSignal.longValue += 1L
+                                expansionRequest = DashboardExpansionRequest(detectorId, lastExpansionSignal.longValue)
                             }
                         }
                     },
                 )
             }
+            if (isFluent && orderedDetectors.isNotEmpty()) {
+                item(key = "fluent-detectors-header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 2.dp, end = 2.dp, top = 8.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        WrapSafeText(
+                            text = stringResource(R.string.dashboard_detectors_section_title),
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        WrapSafeText(
+                            text = stringResource(R.string.dashboard_detectors_count, orderedDetectors.size),
+                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
             items(
                 items = orderedDetectors,
                 key = { detector -> detector.id.value },
             ) { detector ->
-                val expansionSignal = expansionRequest
-                    ?.takeIf { request -> request.detectorId == detector.id }
-                    ?.signal
-                    ?: 0L
-                CompositionLocalProvider(
-                    LocalDetectorCardExpansionSignal provides expansionSignal,
-                ) {
+                val expansionSignal = expansionRequest?.takeIf { it.detectorId == detector.id }?.signal ?: 0L
+                CompositionLocalProvider(LocalDetectorCardExpansionSignal provides expansionSignal) {
                     detector.Card()
                 }
             }
@@ -290,7 +262,7 @@ private fun DashboardSummarySection(
     } else {
         // The status hero and finding queue already have their own internal spacing.
         // An additional 24dp here produced the empty band between the two cards.
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(if (LocalUiMode.current == UiMode.Fluent) 8.dp else 12.dp)) {
             DashboardOverviewCard(model = overview, onExportReport = onExportReport)
             DashboardFindingsCard(
                 findings = findings,
@@ -320,8 +292,11 @@ private fun DashboardLoadingOverlay(
                     AdaptiveCircularProgressIndicator(size = 48.dp)
                 },
                 material = {
-                    if (LocalUiMode.current == UiMode.Glasmio) GlasmioActivityIndicator()
-                    else LoadingIndicator(modifier = Modifier.size(56.dp))
+                    when (LocalUiMode.current) {
+                        UiMode.Glasmio -> GlasmioActivityIndicator()
+                        UiMode.Fluent -> AdaptiveCircularProgressIndicator(size = 48.dp)
+                        else -> LoadingIndicator(modifier = Modifier.size(56.dp))
+                    }
                 },
             )
             WrapSafeText(
@@ -339,18 +314,4 @@ private fun DashboardLoadingOverlay(
             )
         }
     }
-}
-
-internal fun generateExportReportFileName(
-    model: String = Build.MODEL,
-    nowEpochMillis: Long = System.currentTimeMillis(),
-): String {
-    val sanitizedModel = model.trim().ifBlank { "unknown" }
-        .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-    // Filenames are machine-readable and must not vary with the device language/locale.
-    val timestampFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.ROOT).apply {
-        timeZone = TimeZone.getTimeZone("UTC")
-    }
-    val timestamp = timestampFormat.format(Date(nowEpochMillis))
-    return "duck_detector_report_${sanitizedModel}_$timestamp.txt"
 }

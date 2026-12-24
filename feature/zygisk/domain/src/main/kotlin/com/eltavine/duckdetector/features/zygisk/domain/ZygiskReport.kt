@@ -69,6 +69,8 @@ enum class ZygiskMethod(val label: String) {
     ATEXIT_HANDLERS("Exit-handler table"),
     PTHREAD_KEY_DESTRUCTORS("Thread-key table"),
     SIMD_STACK_RESIDUE("Initial-stack SIMD residue"),
+    PROVIDER_STARTUP_IO("Zygisk startup I/O"),
+    PROVIDER_CONFIGURATION("Zygisk provider configuration"),
 }
 
 data class ZygiskMethodResult(
@@ -98,6 +100,8 @@ data class ZygiskReport(
     val pthreadKeyTable: ZygiskPthreadKeyObservation = ZygiskPthreadKeyObservation(),
     val systemPtrace: SystemPtraceObservation = SystemPtraceObservation(),
     val simdStack: ZygiskSimdStackObservation = ZygiskSimdStackObservation(),
+    val provider: ZygiskProviderObservation = ZygiskProviderObservation(),
+    val startupIo: ZygiskStartupIo? = null,
 ) {
     val strongHitCount: Int
         get() = nativeStrongHitCount + systemPtrace.analysis.detectedCount + if (fdTrapDetected) 1 else 0
@@ -105,6 +109,8 @@ data class ZygiskReport(
     val effectiveHeuristicHitCount: Int
         get() = maxOf(
             heuristicHitCount,
+            // Specialization I/O can have the same cause as other runtime residue.
+            if (startupIo?.hasEvidence == true) 1 else 0,
             if (simdStack.hasEvidence) 1 else 0,
             (if (atexitTable.hasEvidence) 1 else 0) + (if (pthreadKeyTable.hasEvidence) 1 else 0),
         )
@@ -118,11 +124,15 @@ data class ZygiskReport(
     val directSignalCount: Int
         get() = signals.count { it.direct } + systemPtrace.analysis.detectedCount
 
+    val providerCoverageLimited: Boolean
+        get() = provider.limited || startupIo?.limited == true ||
+            (provider.hasEvidence && startupIo?.hasEvidence != true)
+
     val supportOnly: Boolean
         get() = stage == ZygiskStage.READY &&
                 strongHitCount == 0 &&
                 effectiveHeuristicHitCount == 0 &&
-                (!fdTrapAvailable || !nativeAvailable || tracerPid < 0 ||
+                (providerCoverageLimited || !fdTrapAvailable || !nativeAvailable || tracerPid < 0 ||
                     simdStack.state != ZygiskSimdStackState.COLLECTED ||
                     atexitTable.state != ZygiskAtexitState.COLLECTED ||
                     pthreadKeyTable.state != ZygiskPthreadKeyState.COLLECTED ||
@@ -134,6 +144,7 @@ data class ZygiskReport(
                 effectiveHeuristicHitCount == 0 &&
                 simdStack.state == ZygiskSimdStackState.COLLECTED &&
                 fdTrapAvailable &&
+                !providerCoverageLimited &&
                 nativeAvailable &&
                 tracerPid >= 0 &&
                 atexitTable.state == ZygiskAtexitState.COLLECTED &&

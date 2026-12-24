@@ -17,16 +17,13 @@
 
 package com.eltavine.duckdetector.ui.shell
 
-import io.github.xiaotong6666.uihelper.adaptive.AdaptiveButton
-import io.github.xiaotong6666.uihelper.mode.UiMode
-import io.github.xiaotong6666.uihelper.mode.LocalUiMode
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -35,32 +32,43 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.eltavine.duckdetector.core.designsystem.theme.DuckTheme
 import com.eltavine.duckdetector.core.designsystem.theme.DuckTypography
 import com.eltavine.duckdetector.core.designsystem.theme.ShapeTokens
 import com.eltavine.duckdetector.core.ui.components.WrapSafeText
+import io.github.xiaotong6666.uihelper.adaptive.AdaptiveButton
+import io.github.xiaotong6666.uihelper.adaptive.AdaptiveCardActionGroup
+import io.github.xiaotong6666.uihelper.adaptive.adaptiveBodyStyle
+import io.github.xiaotong6666.uihelper.fluent.FluentStatusBackgrounds
+import io.github.xiaotong6666.uihelper.mode.LocalUiMode
+import io.github.xiaotong6666.uihelper.mode.UiMode
 import top.yukonga.miuix.kmp.basic.Button as MiuixButton
 import top.yukonga.miuix.kmp.basic.ButtonDefaults as MiuixButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text as MiuixText
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal class PolicyAction(
+private class PolicyAction(
     val label: String,
     val onClick: () -> Unit,
+    val primary: Boolean,
+)
+
+private fun StartupPolicyCardUi.policyActions(): List<PolicyAction> = listOfNotNull(
+    primaryActionLabel?.let { label ->
+        onPrimaryAction?.let { onClick -> PolicyAction(label, onClick, primary = true) }
+    },
+    secondaryActionLabel?.let { label ->
+        onSecondaryAction?.let { onClick -> PolicyAction(label, onClick, primary = false) }
+    },
 )
 
 @Composable
 internal fun PolicyActionsMiuix(card: StartupPolicyCardUi) {
-    val primary = card.primaryActionLabel?.let { label ->
-        card.onPrimaryAction?.let { onClick -> PolicyAction(label, onClick) }
-    }
-    val secondary = card.secondaryActionLabel?.let { label ->
-        card.onSecondaryAction?.let { onClick -> PolicyAction(label, onClick) }
-    }
-    if (primary == null && secondary == null) return
+    val actions = card.policyActions()
+    if (actions.isEmpty()) return
 
-    val actions = listOfNotNull(primary, secondary)
     if (actions.size == 1) {
         val action = actions.single()
         MiuixButton(
@@ -101,18 +109,31 @@ internal fun PolicyStatusCapsule(
     tone: StartupPolicyTone,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val inset = DuckTheme.palette.groupedInset
-    val (container, content) = when (tone) {
-        StartupPolicyTone.REQUIRED -> colorScheme.onSurface to colorScheme.surface
-        StartupPolicyTone.READY -> inset to colorScheme.onSurface
-        StartupPolicyTone.ACKNOWLEDGED,
-        StartupPolicyTone.SUPPORT -> inset to colorScheme.onSurfaceVariant
+    val palette = DuckTheme.palette
+    val isFluent = LocalUiMode.current == UiMode.Fluent
+    val (container, content) = if (isFluent) {
+        when (tone) {
+            StartupPolicyTone.REQUIRED -> FluentStatusBackgrounds.caution to palette.caution
+            StartupPolicyTone.READY -> FluentStatusBackgrounds.success to palette.positive
+            StartupPolicyTone.ACKNOWLEDGED,
+            StartupPolicyTone.SUPPORT -> palette.groupedInset to colorScheme.onSurfaceVariant
+        }
+    } else {
+        when (tone) {
+            StartupPolicyTone.REQUIRED -> colorScheme.onSurface to colorScheme.surface
+            StartupPolicyTone.READY -> palette.groupedInset to colorScheme.onSurface
+            StartupPolicyTone.ACKNOWLEDGED,
+            StartupPolicyTone.SUPPORT -> palette.groupedInset to colorScheme.onSurfaceVariant
+        }
     }
     WrapSafeText(
         text = label,
         modifier = Modifier
-            .background(color = container, shape = ShapeTokens.CornerFull)
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .background(
+                color = container,
+                shape = if (isFluent) RoundedCornerShape(4.dp) else ShapeTokens.CornerFull,
+            )
+            .padding(horizontal = if (isFluent) 8.dp else 10.dp, vertical = 4.dp),
         style = DuckTypography.Caption,
         color = content,
     )
@@ -127,20 +148,39 @@ internal fun PolicyStatusCapsule(
 internal fun PolicyActions(
     card: StartupPolicyCardUi,
 ) {
-    val primary = card.primaryActionLabel?.let { label ->
-        card.onPrimaryAction?.let { onClick -> PolicyAction(label, onClick) }
-    }
-    val secondary = card.secondaryActionLabel?.let { label ->
-        card.onSecondaryAction?.let { onClick -> PolicyAction(label, onClick) }
-    }
-    if (primary == null && secondary == null) {
+    val actions = card.policyActions()
+    if (actions.isEmpty()) return
+
+    if (LocalUiMode.current == UiMode.Fluent) {
+        val labelStyle = adaptiveBodyStyle(materialStyle = MaterialTheme.typography.bodyMedium)
+        AdaptiveCardActionGroup(
+            labels = actions.map { it.label },
+            weights = List(actions.size) { 1f },
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            spacing = 8.dp,
+            labelStyle = labelStyle,
+        ) { index, modifier ->
+            val action = actions[index]
+            val prominent = index == 0
+            AdaptiveButton(
+                onClick = action.onClick,
+                modifier = modifier,
+                prominent = prominent,
+                fluentSubtle = false,
+            ) {
+                Text(
+                    text = action.label,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    style = labelStyle,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
         return
     }
-
-    val actions = listOfNotNull(primary, secondary)
     if (LocalUiMode.current == UiMode.Glasmio) {
         actions.forEach { action ->
-            AdaptiveButton(action.onClick, Modifier.fillMaxWidth(), prominent = action == primary) { Text(action.label) }
+            AdaptiveButton(action.onClick, Modifier.fillMaxWidth(), prominent = action.primary) { Text(action.label) }
         }
         return
     }

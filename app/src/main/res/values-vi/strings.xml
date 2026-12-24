@@ -92,7 +92,6 @@ limitations under the License.
     <string name="startup_package_ready_detail">Số gói hiện đang hiển thị: %1$d. Dangerous Apps có thể dùng đường danh mục gói tiêu chuẩn.</string>
     <string name="navigation_home">Trang chủ</string>
     <string name="navigation_settings">Cài đặt</string>
-    <string name="update_download_failed">Không thể tải xuống hoặc xác minh bản cập nhật</string>
     <string name="update_install_permission_required">Cho phép cài đặt từ Duck Detector, rồi nhấn Cài đặt lần nữa</string>
     <string name="update_install_failed">Không thể mở trình cài đặt</string>
     <string name="update_install_fallback_copied_opened">Cài đặt cục bộ thất bại. Đã sao chép URL APK và mở bằng trình duyệt.</string>
@@ -106,7 +105,7 @@ limitations under the License.
     <string name="startup_preparing_detail">Đang tải trạng thái chấp thuận trước khi xem xét chính sách khởi động.</string>
     <string name="startup_ui_style_title">Kiểu giao diện</string>
     <string name="startup_ui_style_detail">Chọn công cụ giao diện mà Duck Detector sử dụng. Bạn có thể đổi sau trong phần Cài đặt.</string>
-    <string name="startup_ui_style_material">Material 3</string>
+    <string name="startup_ui_style_material">Material</string>
     <string name="startup_ui_style_miuix">MIUIX</string>
     <string name="detector_manage_permissions">Quản lý quyền ứng dụng</string>
     <string name="dashboard_info_card">Thẻ thông tin</string>

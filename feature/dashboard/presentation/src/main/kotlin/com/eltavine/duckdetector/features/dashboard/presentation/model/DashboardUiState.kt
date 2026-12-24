@@ -22,6 +22,9 @@ import com.eltavine.duckdetector.core.evidence.DetectorId
 import com.eltavine.duckdetector.core.evidence.DetectorStatus
 import com.eltavine.duckdetector.core.evidence.InfoKind
 import com.eltavine.duckdetector.core.scan.DetectorSummary
+import com.eltavine.duckdetector.core.scan.integrity.ConsistencyReport
+import com.eltavine.duckdetector.core.scan.integrity.VerdictConsistencyVerifier
+import com.eltavine.duckdetector.core.scan.integrity.VerdictSealPort
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -38,19 +41,19 @@ enum class DashboardOverviewMetric(val label: String) {
 data class DashboardOverviewMetricModel(
     val metric: DashboardOverviewMetric,
     val value: String,
-    val status: DetectorStatus,
+    val isHighlighted: Boolean = false,
 ) {
     val label: String get() = metric.label
 }
 
 /** The overall outcome that [DashboardOverviewModel.headline] describes in words. */
-enum class OverviewVerdict {
-    DANGER,
-    WARNING,
-    INFO,
-    READY,
-    PENDING,
-    OK,
+enum class OverviewVerdict(val englishHeadline: String) {
+    DANGER("Danger"),
+    WARNING("Warning"),
+    INFO("Info"),
+    READY("Ready"),
+    PENDING("Pending"),
+    OK("OK"),
 }
 
 data class DashboardOverviewModel(
@@ -66,6 +69,8 @@ data class DashboardOverviewModel(
     /** True when [title] reports the completion time and duration of a finished scan. */
     val titleDescribesCompletedScan: Boolean,
     val showTitleIcon: Boolean = false,
+    /** Consistency evaluation kept separate from [status] so status hooks cannot hide mismatches. */
+    val integrity: ConsistencyReport = ConsistencyReport.notEvaluated(),
 )
 
 data class DashboardFindingModel(
@@ -95,7 +100,9 @@ fun buildDashboardOverview(
     contributions: List<DetectorSummary>,
     scanDurationMillis: Long? = null,
     scanCompletedAtEpochMillis: Long? = null,
+    sealPort: VerdictSealPort = VerdictSealPort.Unavailable,
 ): DashboardOverviewModel {
+    val integrity = VerdictConsistencyVerifier.evaluateOverview(contributions, sealPort)
     val total = contributions.size
     val readyCount = contributions.count { it.ready }
     val pendingCount = total - readyCount
@@ -127,15 +134,6 @@ fun buildDashboardOverview(
         OverviewVerdict.OK -> DetectorStatus.allClear()
     }
 
-    val headline = when (verdict) {
-        OverviewVerdict.DANGER -> "Danger"
-        OverviewVerdict.WARNING -> "Warning"
-        OverviewVerdict.INFO -> "Info"
-        OverviewVerdict.READY -> "Ready"
-        OverviewVerdict.PENDING -> "Pending"
-        OverviewVerdict.OK -> "OK"
-    }
-
     val summary = when (verdict) {
         OverviewVerdict.DANGER -> "Start with ${focusTitles.joinToString(separator = " and ")}."
         OverviewVerdict.WARNING -> "Review ${focusTitles.joinToString(separator = " and ")} next."
@@ -154,7 +152,7 @@ fun buildDashboardOverview(
         } else {
             "Security overview"
         },
-        headline = headline,
+        headline = verdict.englishHeadline,
         summary = summary,
         status = overviewStatus,
         verdict = verdict,
@@ -166,27 +164,26 @@ fun buildDashboardOverview(
             DashboardOverviewMetricModel(
                 metric = DashboardOverviewMetric.DANGER,
                 value = dangerCount.toString(),
-                status = if (dangerCount > 0) DetectorStatus.danger() else DetectorStatus.allClear(),
+                isHighlighted = dangerCount > 0,
             ),
             DashboardOverviewMetricModel(
                 metric = DashboardOverviewMetric.WARNING,
                 value = warningCount.toString(),
-                status = if (warningCount > 0) DetectorStatus.warning() else DetectorStatus.allClear(),
+                isHighlighted = warningCount > 0,
             ),
             DashboardOverviewMetricModel(
                 metric = DashboardOverviewMetric.READY,
                 value = readyCount.toString(),
-                status = if (readyCount > 0) DetectorStatus.allClear() else DetectorStatus.info(
-                    InfoKind.SUPPORT
-                ),
+                isHighlighted = readyCount > 0,
             ),
             DashboardOverviewMetricModel(
                 metric = DashboardOverviewMetric.PENDING,
                 value = pendingCount.toString(),
-                status = if (pendingCount > 0) DetectorStatus.info(InfoKind.SUPPORT) else DetectorStatus.allClear(),
+                isHighlighted = pendingCount > 0,
             ),
         ),
         showTitleIcon = scanDurationMillis != null && pendingCount == 0,
+        integrity = integrity,
     )
 }
 

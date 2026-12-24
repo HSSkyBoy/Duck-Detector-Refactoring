@@ -89,3 +89,56 @@ The LSPosed detector asks whether an Xposed-style framework (LSPosed, EdXposed, 
 - Result states: found, clean, restricted.
 - Interpretation: packages alone are softer residue than runtime signals.
 - Optional legacy Binder timing and server observations retain their individual support rows and positive evidence, but an unimplemented optional protocol alone does not reduce the core detector's coverage verdict.
+
+### Cold-start I/O comparison
+
+- Observable signal: three paired ordinary and isolated cold starts. The three isolated write counts set the local baseline for the ordinary counts. [@longze777](https://github.com/longze777) proposed the paired startup comparison.
+- Producing subsystem: Zygote specialization, framework and app startup work, and Android Common Kernel task I/O accounting. The process entry aggregates thread-group activity. The counts have no caller, destination or IPC identity.
+- Mechanism: the [shared helper capability](../../capability/helperprocess/EVIDENCE.md#paired-startup-counters) binds three differently named isolated instances and the same ordinary component across three pairs. Each scan epoch shares one batch with Zygisk. LSPosed uses the syscall counts only. Both services sample at the beginning of `Service.onCreate`, before the result request. This is later than the minimal APK's first library load. The ordinary service uses a private process. The isolated service uses the system zygote. Check process name, isolation, UID relationship, start request time, PID and parent. Unbind and wait for Binder death before the next pair. The collection budget is fifteen seconds.
+- References: The NIST Engineering Statistics Handbook describes [rank sums and ties](https://www.itl.nist.gov/div898/handbook/prc/section3/prc35.htm) and [box plot fences](https://www.itl.nist.gov/div898/handbook/eda/section3/boxplot.htm). Android references include [service attributes](https://developer.android.com/guide/topics/manifest/service-element), [Android 15 ActiveServices](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/services/core/java/com/android/server/am/ActiveServices.java#881), [ActivityThread](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/core/java/android/app/ActivityThread.java#7206), [Zygote](https://android.googlesource.com/platform/frameworks/base/+/android-15.0.0_r1/core/jni/com_android_internal_os_Zygote.cpp#2053), [ACK procfs](https://android.googlesource.com/kernel/common/+/dd9c02ccfe27/fs/proc/base.c), [read/write accounting](https://android.googlesource.com/kernel/common/+/dd9c02ccfe27/fs/read_write.c) and [prctl](https://android.googlesource.com/kernel/common/+/dd9c02ccfe27/kernel/sys.c).
+- Applicability: the collection scope is Android 15 ARM64, kernel 6.6 and the default Application. The available calibration covers non-debuggable hosts on the Google APIs r9 image with fingerprint `google/sdk_gphone64_arm64/emu64a:15/AE3A.240806.043/12960925:userdebug/dev-keys` and kernel release `6.6.30-android15-8-gdd9c02ccfe27-ab11987101-4k`. Other eligible hosts show raw measurements and the median paired write difference with no matched reference. Outside collection scope the optional method is unsupported.
+- Visibility limits: on the tested build `task_dump_owner` assigns the 0400 entry to root for non-dumpable processes. The dedicated helpers temporarily set dumpability to 1 only around opening their own file when the original value was 0. They restore it before reading and exit if restoration fails. This briefly changes access for otherwise eligible observers of that helper. No host-wide profiling flag or main-process change is required. Missing kernel accounting, permission failures, process reuse, timeouts and invalid counters limit coverage.
+- Result states: review requires all three ordinary write counts to exceed every projected value and the upper box plot fence. Three paired gaps within the observed disabled range are an informational non-match. Mixed or borderline results, zero interquartile range and unmatched calibration are inconclusive. Collection failures and invalid or partial data are unavailable. Only a review contributes one warning. Reads are diagnostic.
+- Normal-reference panel: the 60 raw write differences in `StartupIoCalibration.kt` come from ten cold pairs per condition with LSPosed disabled. The conditions were stock, Magisk without Zygisk, Magisk built-in, Zygisk Next, ReZygisk and NeoZygisk. Use equal weights. Keep repeated values. The shipped data stay fixed. Runtime observations never train or persist a new baseline.
+- Interpretation: OEM startup, other instrumentation and host code can alter both roles. The comparison cannot identify an IPC exchange, attribute activity to one provider or establish injection. It never promotes heap evidence. An informational result cannot exclude LSPosed.
+- Statistical limits: the projected values reuse observations. They are dependent, so the normalized Mann–Whitney U describes rank separation only. It supplies no p-value, confidence level or false-positive rate. An isolated process may itself be affected. The additive model deliberately retains both live and historical variation and can lose sensitivity on noisy devices.
+
+#### Live reference and descriptive ranks
+
+For each isolated write count `Iᵢ` and each historical disabled difference `Dⱼ`, project `Iᵢ + Dⱼ`. These 180 values describe possible ordinary counts, including work that ordinary processes already did on the unmodified image. Compute Q1, median and Q3 by linear interpolation at `p × (n − 1)`. The upper fence is `Q3 + 1.5 × (Q3 − Q1)`. Compare each actual ordinary count to each projection. The rank score is `(wins + ties / 2) / 540`. A tie prevents complete separation.
+
+For example, isolated counts [20, 20, 20] yield an upper fence of 28.5 and a projected maximum of 29. Ordinary counts [34, 34, 34] clear both. With the same three paired differences of 14 and isolated counts [20, 24, 28], the fence rises to 44.5. The corresponding ordinary counts [34, 38, 42] are inconclusive.
+
+#### Android 15 AVD comparison
+
+Google APIs ARM64 r9, build `AE3A.240806.043/12960925`, enforcing SELinux. Each AVD ran a single provider. The standalone configurations disabled Magisk’s built-in Zygisk. Toggle LSPosed 2.2.3 (7982), reboot, and verify system-server connection, safe mode off and zero installed Xposed modules for each enabled run. Compare the same non-debuggable APK across conditions. Inspect the three raw pairs, quartiles, fence and rank counts in the LSPosed method details.
+
+The initial calibration run used nine cold pairs per condition. Its medians and ranges are shown below. The normal panel uses later ten-pair controls collected with the integrated repository scan. The last column describes only the Zygisk configuration method.
+
+| Configuration | LSPosed disabled or absent | LSPosed enabled | Configuration evidence |
+| --- | --- | --- | --- |
+| Original image | 5 (3–8) | — | None |
+| Magisk 31.1 only | 6 (4–6) | — | None |
+| Magisk 31.1 built-in | 5 (3–6) | 14 (13–15) | Bridge prefix |
+| Zygisk Next 1.5.3 (880) | 5 (5–6) | 14 (13–16) | File lock |
+| ReZygisk 1.0.0 (515) | 5 (4–6) | 13 (12–15) | Socket write |
+| NeoZygisk 2.4 (289) | 5 (4–6) | 13 (11–14) | Socket write |
+
+The LSPosed-disabled medians shown above are historical summaries. The live comparison uses the later 60 individual disabled differences. There is no physical-device calibration.
+
+#### Three-pair validation
+
+Fresh AVD runs used a non-debuggable APK and AndroidJUnitRunner. Each condition ran the paired probe three times and then ran the full LSPosed repository once. Each comparison used three cold pairs. A separate calculation from the raw logs reproduced the quartiles, fence, win and tie counts, and outcomes for all 40 comparisons. The values below describe the startup method alone. Other signals retain their own grading.
+
+| Condition | LSPosed disabled or absent | LSPosed enabled | Range of dynamic upper boundaries (ordinary syscw) |
+| --- | --- | --- | --- |
+| Original image | 4 no match | — | 26 |
+| Magisk only | 4 no match | — | 25–27 |
+| Magisk built-in | 4 no match | 4 review | 30–31 |
+| Zygisk Next | 4 no match | 4 review | 33–34 |
+| ReZygisk | 4 no match | 4 review | 28–30 |
+| NeoZygisk | 4 no match | 4 review | 29–32 |
+
+The boundary is the greater of the projected maximum and the upper fence. It is in absolute ordinary-process calls. The calibration and validation share one system image. These repeated runs do not measure accuracy on independent devices.
+
+After adding the median and explicit boundary to the method details, a further Zygisk Next check on the final host APK gave four reviews with LSPosed enabled and four non-matches with it disabled. Its 24 pairs are separate from the table.
