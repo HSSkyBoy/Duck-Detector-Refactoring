@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -71,30 +72,32 @@ internal fun MemoryDetectorCard(
     modifier: Modifier = Modifier,
 ) {
     var showIntegrityDialog by rememberSaveable { mutableStateOf(false) }
+    var previewMode by rememberSaveable { mutableStateOf(MemoryPreviewMode.LIVE) }
+    val displayModel = remember(model, previewMode) { applyPreviewMode(model, previewMode) }
 
     MemoryIntegrityDialog(
         show = showIntegrityDialog,
-        overview = model.integrityOverview,
+        overview = displayModel.integrityOverview,
         onDismiss = { showIntegrityDialog = false },
     )
 
     DetectorCardFrame(
-        title = model.title,
-        subtitle = model.subtitle,
-        status = model.status,
-        verdict = model.verdict,
-        summary = model.summary,
+        title = displayModel.title,
+        subtitle = displayModel.subtitle,
+        status = displayModel.status,
+        verdict = displayModel.verdict,
+        summary = displayModel.summary,
         leadingIcon = Icons.Rounded.Memory,
         modifier = modifier,
         headerFacts = {
-            MemoryCollapsedOverview(model = model)
+            MemoryCollapsedOverview(model = displayModel)
         },
         footerActions = {
-            if (model.integrityOverview.visible) {
+            if (displayModel.integrityOverview.visible) {
                 DetectorActionButton(
                     label = stringResource(
                         R.string.memory_inspector_open_action,
-                        model.integrityOverview.regionRows.size,
+                        displayModel.integrityOverview.regionRows.size,
                     ),
                     icon = Icons.Rounded.VerifiedUser,
                     onClick = { showIntegrityDialog = true },
@@ -104,20 +107,26 @@ internal fun MemoryDetectorCard(
         },
     ) {
         DetectorSectionGroup {
-            item(visible = model.integrityOverview.visible) {
-                MemoryIntegritySection(
-                    overview = model.integrityOverview,
-                    showDivider = model.hookRows.isNotEmpty() || model.mappingRows.isNotEmpty() ||
-                        model.loaderRows.isNotEmpty() || model.impactItems.isNotEmpty() ||
-                        model.methodRows.isNotEmpty() || model.scanRows.isNotEmpty(),
+            item(visible = true) {
+                MemoryPreviewSwitcher(
+                    selected = previewMode,
+                    onSelect = { previewMode = it },
                 )
             }
-            item(visible = model.hookRows.isNotEmpty()) {
+            item(visible = displayModel.integrityOverview.visible) {
+                MemoryIntegritySection(
+                    overview = displayModel.integrityOverview,
+                    showDivider = displayModel.hookRows.isNotEmpty() || displayModel.mappingRows.isNotEmpty() ||
+                        displayModel.loaderRows.isNotEmpty() || displayModel.impactItems.isNotEmpty() ||
+                        displayModel.methodRows.isNotEmpty() || displayModel.scanRows.isNotEmpty(),
+                )
+            }
+            item(visible = displayModel.hookRows.isNotEmpty()) {
                 MemoryDetailSection(
                     title = stringResource(R.string.memory_section_function_hooks),
                     icon = Icons.Rounded.Memory,
-                    rows = model.hookRows,
-                    showDivider = model.mappingRows.isNotEmpty() || model.loaderRows.isNotEmpty() ||
+                    rows = displayModel.hookRows,
+                    showDivider = displayModel.mappingRows.isNotEmpty() || displayModel.loaderRows.isNotEmpty() ||
                         model.impactItems.isNotEmpty() || model.methodRows.isNotEmpty() || model.scanRows.isNotEmpty(),
                 )
             }

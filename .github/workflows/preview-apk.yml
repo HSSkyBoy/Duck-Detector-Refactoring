@@ -1,0 +1,56 @@
+name: Build Memory Preview Debug APK
+
+on:
+  push:
+    branches:
+      - test/memory-integrity-preview
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-preview-apk:
+    name: Build debug APK with Memory preview switcher
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          submodules: true
+          persist-credentials: false
+
+      - name: Set up Android build toolchain
+        uses: ./.github/actions/setup-android-build
+        with:
+          cache-read-only: "true"
+
+      - name: Assemble debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew --stacktrace :app:assembleDebug 2>&1 | tee /tmp/preview-gradle.log; then
+              break
+            fi
+            if (( attempt == 3 )) || ! grep -Eq 'Received status code 429|HTTP[^[:space:]]* 429' /tmp/preview-gradle.log; then
+              exit 1
+            fi
+            echo "::warning::Dependency repository returned HTTP 429; retrying after backoff"
+            sleep $((attempt * 45))
+          done
+
+      - name: Upload preview debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: duck-detector-memory-preview-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
